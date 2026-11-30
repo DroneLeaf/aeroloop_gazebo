@@ -4,7 +4,7 @@
   Gazebo renders only — physics engine present for WorldPoseCmd.
   Drone pose is driven externally via ExternalPosePlugin (UDP 9010).
   Rotor spinning driven by RotorVisualPlugin (UDP 9012).
-  Target: selectable (balloon / shahed / stingjet) — its position is driven by
+  Target: selectable (balloon / prop_plane / stingjet) — its position is driven by
   the wind (Lissajous drift or harmonic) thread via ExternalPosePlugin (UDP 9014).
 -->
 <sdf version="1.9">
@@ -136,7 +136,7 @@
       {%- endif %}
     </include>
 
-    <!-- Wind target: selectable (balloon sphere / shahed / stingjet mesh) — pose
+    <!-- Wind target: selectable (balloon sphere / prop_plane / stingjet mesh) — pose
          driven by the wind drift/harmonic thread via ExternalPosePlugin UDP 9014 -->
     <model name="windy_target">
       <static>false</static>

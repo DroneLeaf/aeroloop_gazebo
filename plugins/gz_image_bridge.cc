@@ -105,7 +105,7 @@ static double g_cam_pitch_deg = -80.0;
 //   link_world_pos  = model_pos + R(model_q) * link_rel_pos
 //   link_world_quat = model_q * link_rel_q
 //
-// Half-extents default to the shahed.glb mesh bounds + ~10% tolerance,
+// Half-extents default to the prop_plane.glb mesh bounds + ~10% tolerance,
 // remapped from mesh-local to model-local frame (link pose = -90° roll).
 //   model X = mesh X (wingspan)    model Y = mesh Z (fuselage)    model Z = -mesh Y (thickness)
 static std::string g_target_model;          // SDF <name> of the target model

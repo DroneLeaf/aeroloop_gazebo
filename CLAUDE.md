@@ -232,7 +232,7 @@ rendered from Jinja2 templates (see repo memory `jinja2_sdf_templates`).
 
 ## Target reference dimensions
 
-- **Shahed mesh** (`models/shahed_drone/meshes/shahed.glb`): raw bbox
+- **Prop-plane mesh** (`models/prop_plane/meshes/prop_plane.glb`): raw bbox
   1.436 × 0.337 × 1.898 m in mesh space. The model.sdf applies a `-1.5708 0 0`
   X-rotation, so in world frame it is **X (length) 1.44 m, Y (wingspan) 1.90 m,
   Z (height) 0.34 m**. The `target_bbox` half-extents `0.792,1.047,0.186` used in
@@ -334,9 +334,9 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
 
 ## Session Addendum (2026-06-23) — parameterised target scale (all targets)
 
-- Both `models/stingjet/model.sdf` and `models/shahed_drone/model.sdf` are now
+- Both `models/stingjet/model.sdf` and `models/prop_plane/model.sdf` are now
   generated from `model.sdf.j2` (`<scale>{{ target_scale | default(...) }}</scale>`
-  on visual + collision; defaults `0.1 0.1 0.1` stingjet / `1 1 1` shahed), rendered
+  on visual + collision; defaults `0.1 0.1 0.1` stingjet / `1 1 1` prop_plane), rendered
   by `betaloop` render_vis_templates and **gitignored** (like the `*_vis.sdf`
   models). The inline worlds (park_chase/patrol_park) already used
   `{{ target_scale }}`; collision_test (which `<include>`s `model://<target>`) now
@@ -418,13 +418,13 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
 ## Session Addendum (2026-07-18) — target mesh `<material>` override
 
 - The 3 inline-visual target worlds (`rocket_drone_{moving_target,windy_target,
-  shake_test}_vis.sdf.j2`) and both `models/{shahed_drone,stingjet}/model.sdf.j2`
+  shake_test}_vis.sdf.j2`) and both `models/{prop_plane,stingjet}/model.sdf.j2`
   now emit an optional `<material>` on the target's **visual** when the
   `target_mesh_color` template var is non-empty (from `--target-mesh-color`).
   Empty → no `<material>` element at all, so the mesh keeps its `.glb` material.
 - **Confirmed in ogre2 (gz-sim 8):** an SDF `<material>` on a mesh visual fully
   overrides the glTF's embedded PBR material — a red override captured as exactly
-  `[170,0,0]` headless, vs the stock shahed mesh's `[110,109,107]`. So this is a
+  `[170,0,0]` headless, vs the stock prop_plane mesh's `[110,109,107]`. So this is a
   real override, not a tint that blends with the baked material.
 - `<collision>` is deliberately NOT given a material (it has no visual effect and
   would only add noise to the generated SDF).
@@ -460,7 +460,7 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
   perspective-only prediction (+0.32 / +1.26 px) computed by projecting the real
   vertex cloud. (Gotcha while measuring: a `mean<205` silhouette threshold clips
   the thin bright nose tip and fakes a ~4–7 px residual — use `<250`.)
-- `shahed.glb` is already centred (1.1 mm ⇒ <0.12 px at 5 m) — no action needed.
+- `prop_plane.glb` is already centred (1.1 mm ⇒ <0.12 px at 5 m) — no action needed.
 - **If the stingjet asset is ever re-downloaded/replaced, the re-centring must be
   re-applied** (add a root-node `translation` of −AABB-centre); otherwise the
   scale-dependent bias silently returns.
@@ -469,7 +469,7 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
   path (wingspan→body X) but NOT the inline-visual path used by moving_target,
   where the visual pose `1.57079 0 1.5708` maps length→body X, span→body Y
   (true half-extents there: `0.534,0.940,0.161`). Same transposition exists for
-  shahed. Check how `gz_image_bridge` orients `--target-bbox` before changing it.
+  prop_plane. Check how `gz_image_bridge` orients `--target-bbox` before changing it.
 
 ## Session Addendum (2026-07-19) — moving_target far ground is a mesh, not a plane
 
@@ -515,7 +515,7 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
   centroid). Preview renders `preview_top.png` / `preview_threequarter.png`
   sit in the model dir. Modeled DIRECTLY in the Gazebo body frame (+X nose, +Y span, +Z up,
   AABB centred) so `model.sdf.j2`'s link pose is IDENTITY — unlike
-  shahed/stingjet's `-1.5708 0 0`. `model.sdf` is rendered + gitignored like
+  prop_plane/stingjet's `-1.5708 0 0`. `model.sdf` is rendered + gitignored like
   the others. Verified in ogre2: OBJ MTL materials ARE honoured (no textures
   involved), and the `target_mesh_color` SDF override fully repaints them.
 - Headless capture note: the camera sensor `<save>` element wrote nothing on
