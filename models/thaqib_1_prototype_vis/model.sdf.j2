@@ -130,19 +130,19 @@
       {%- endif %}
     </link>
     {%- if gimbal_enabled %}
-    <!-- Camera gimbal (AllXF C-40D, simulated by bf_sim_bridge gimbal.h): every
+    <!-- Camera gimbal (AllXF C-40D or C-20D, simulated by bf_sim_bridge gimbal.h): every
          onboard camera rides gimbal_link. Both gimbal link frames coincide with
          base_link at neutral, so the camera poses are unchanged; the joints pass
          through the cameras' common mount point (0 0 0.262). DroneLeaf axis
          names, like the launcher: TILT = the C-40D's roll axis, PAN = its pitch
-         axis. Tilt joint outer, pan inner; joint positions are the gimbal's
-         relative angles in radians. Axes = DroneLeaf's mounting, measured
-         against the real unit (gimbal.h Config::mount): the gimbal faces the
-         drone's LEFT, so tilt (its roll) turns about the drone's left axis
-         (0 1 0 in FLU) and pan (its pitch) about the drone's forward axis
-         (1 0 0). Set kinematically by ExternalPosePlugin from the pose
+         axis on the C-40D; the C-20D swaps them. The outer joint is the
+         manufacturer's roll, the inner its pitch (datagram order); names and
+         axes per model from common.gimbal_joint_layout = gimbal.h set_model's
+         mount: C-40D tilt outer about the drone's left (0 1 0 FLU), pan inner
+         about its forward (1 0 0); C-20D pan outer about the forward axis, tilt
+         inner about its right (0 -1 0). Joint positions: relative angles, rad. Set kinematically by ExternalPosePlugin from the pose
          datagram; the centre of mass sits on both axes, so gravity adds no torque. -->
-    <link name="gimbal_tilt_link">
+    <link name="{{ gimbal_outer_link | default('gimbal_tilt_link') }}">
       <pose>0 0 0 0 0 0</pose>
       <inertial><pose>0 0 0.262 0 0 0</pose><mass>0.01</mass><inertia><ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz><iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz></inertia></inertial>
     </link>
@@ -151,15 +151,15 @@
       <inertial><pose>0 0 0.262 0 0 0</pose><mass>0.01</mass><inertia><ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz><iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz></inertia></inertial>
       {{ onboard_cameras() }}
     </link>
-    <joint name="gimbal_tilt_joint" type="revolute">
+    <joint name="{{ gimbal_outer_joint | default('gimbal_tilt_joint') }}" type="revolute">
       <pose>0 0 0.262 0 0 0</pose>
-      <parent>base_link</parent><child>gimbal_tilt_link</child>
-      <axis><xyz>0 1 0</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
+      <parent>base_link</parent><child>{{ gimbal_outer_link | default('gimbal_tilt_link') }}</child>
+      <axis><xyz>{{ gimbal_outer_axis | default('0 1 0') }}</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
     </joint>
-    <joint name="gimbal_pan_joint" type="revolute">
+    <joint name="{{ gimbal_inner_joint | default('gimbal_pan_joint') }}" type="revolute">
       <pose>0 0 0.262 0 0 0</pose>
-      <parent>gimbal_tilt_link</parent><child>gimbal_link</child>
-      <axis><xyz>1 0 0</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
+      <parent>{{ gimbal_outer_link | default('gimbal_tilt_link') }}</parent><child>gimbal_link</child>
+      <axis><xyz>{{ gimbal_inner_axis | default('1 0 0') }}</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
     </joint>
     {%- endif %}
 
@@ -203,8 +203,8 @@
     <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
       <listen_port>{{ pose_port | default(9010) }}</listen_port>
       {%- if gimbal_enabled %}
-      <joint>gimbal_tilt_joint</joint>
-      <joint>gimbal_pan_joint</joint>
+      <joint>{{ gimbal_outer_joint | default('gimbal_tilt_joint') }}</joint>
+      <joint>{{ gimbal_inner_joint | default('gimbal_pan_joint') }}</joint>
       {%- endif %}
     </plugin>
     <plugin filename="RotorVisualPlugin" name="gz::sim::systems::RotorVisualPlugin">
