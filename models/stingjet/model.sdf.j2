@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- Rendered to model.sdf by betaloop/start.py (render_vis_templates).
      target_scale is parameterised by the target-scale launcher flag / the
-     leaf-sim-ui "Target Scale" setting (default 0.1x for stingjet; the raw mesh is
+     leaf-sim-ui "Target Scale" setting (default 0.154x for stingjet = 2.9 m span; the raw mesh is
      fighter-jet sized at 1.0x). Edit this template, not the generated model.sdf. -->
 <sdf version="1.9">
   <model name="stingjet">
@@ -20,7 +20,7 @@
         <geometry>
           <mesh>
             <uri>model://stingjet/stingjet.glb</uri>
-            <scale>{{ target_scale | default('0.1 0.1 0.1') }}</scale>
+            <scale>{{ target_scale | default('0.154 0.154 0.154') }}</scale>
           </mesh>
         </geometry>
         {%- if target_mesh_color %}
@@ -37,7 +37,7 @@
         <geometry>
           <mesh>
             <uri>model://stingjet/stingjet.glb</uri>
-            <scale>{{ target_scale | default('0.1 0.1 0.1') }}</scale>
+            <scale>{{ target_scale | default('0.154 0.154 0.154') }}</scale>
           </mesh>
         </geometry>
         <surface>

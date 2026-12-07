@@ -336,7 +336,7 @@ events `struct <IhBB` = `time` u32, `value` i16, `type` u8, `number` u8. Notes:
 
 - Both `models/stingjet/model.sdf` and `models/prop_plane/model.sdf` are now
   generated from `model.sdf.j2` (`<scale>{{ target_scale | default(...) }}</scale>`
-  on visual + collision; defaults `0.1 0.1 0.1` stingjet / `1 1 1` prop_plane), rendered
+  on visual + collision; defaults `0.154 0.154 0.154` stingjet (2.9 m span) / `1 1 1` prop_plane), rendered
   by `betaloop` render_vis_templates and **gitignored** (like the `*_vis.sdf`
   models). The inline worlds (park_chase/patrol_park) already used
   `{{ target_scale }}`; collision_test (which `<include>`s `model://<target>`) now
