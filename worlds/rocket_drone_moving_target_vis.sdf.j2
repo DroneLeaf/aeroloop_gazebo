@@ -101,9 +101,11 @@
       <direction>{{ sun_direction | default('-0.5 0.1 -0.9') }}</direction>
     </light>
 
-    <!-- Original baylands terrain (unchanged position) -->
+    <!-- Original baylands terrain (unchanged position). terrain_model picks a
+         generated variant without trees and/or structures (betaloop
+         ensure_terrain_variant); default = the stock model. -->
     <include>
-      <uri>model://baylands_terrain</uri>
+      <uri>model://{{ terrain_model | default('baylands_terrain') }}</uri>
       <name>baylands_terrain</name>
       <pose>-100 150 -0.77 0 0 0</pose>
     </include>
@@ -116,7 +118,7 @@
     {%- for iy in range(-2, 3) %}
     {%- if ix != 0 or iy != 0 %}
     <include>
-      <uri>model://baylands_terrain</uri>
+      <uri>model://{{ terrain_model | default('baylands_terrain') }}</uri>
       <name>baylands_terrain_{{ ix + 2 }}_{{ iy + 2 }}</name>
       <pose>{{ tile_cx + ix * tile_dx }} {{ tile_cy + iy * tile_dy }} -0.77 0 0 0</pose>
     </include>
