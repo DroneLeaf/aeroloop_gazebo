@@ -1,0 +1,94 @@
+<?xml version="1.0" ?>
+<!-- LAMP: a fixed pan/tilt camera head on a mast (fleet unit, drone_stack compose.lamp.yml).
+     Visualization-only. The model ORIGIN is the camera pivot (pan and tilt axes
+     cross there, the camera's optical centre sits on it); its world pose and the
+     two joint angles arrive in ONE datagram from the lamp's head process
+     (fake_launcher.py with a pose sink) on the ExternalPosePlugin port below:
+       model pose  = lamp East / North / pivot height, yaw = 90 deg minus the compass mount heading
+       lamp_pan_joint  (about +z of the base)    = minus the rig pan (rig pan is CW)
+       lamp_tilt_joint (about +y of the pan link) = rig tilt minus the zero elevation
+                                                    (+ = boresight DOWN, Gazebo pitch)
+     The camera looks along +x of lamp_tilt_link (sensor name reused from the
+     drones on purpose: fpv_tracker_wide_cam). The sensor below is the PINHOLE
+     SOURCE of the lamp's equidistant-fisheye output (fisheye warp mode, like a
+     drone's wide tracker camera): the delivered frame is the warp of it. It is
+     ROLLED about the optical axis by minus the camera twist (twist -90 = the
+     drones' mount and the sitl-lamp DB row), so the sensor's long side is vertical. Rendered per lamp into
+     models_fleet/lamp_ID/ by betaloop common.render_fleet_lamps. -->
+<sdf version="1.9">
+  <model name="lamp">
+    <static>false</static>
+    <link name="base_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial><mass>1.0</mass><inertia><ixx>0.01</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.01</iyy><iyz>0</iyz><izz>0.01</izz></inertia></inertial>
+      <!-- Mast: from the ground up to just under the head. -->
+      <visual name="mast_visual">
+        <pose>0 0 {{ "%.4f"|format(-(mast_length / 2.0) - 0.10) }} 0 0 0</pose>
+        <geometry><cylinder><radius>0.035</radius><length>{{ "%.4f"|format(mast_length) }}</length></cylinder></geometry>
+        <material><ambient>0.22 0.23 0.26 1</ambient><diffuse>0.36 0.37 0.41 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+      </visual>
+      <visual name="foot_visual">
+        <pose>0 0 {{ "%.4f"|format(-lamp_height + 0.015) }} 0 0 0</pose>
+        <geometry><cylinder><radius>0.22</radius><length>0.03</length></cylinder></geometry>
+        <material><ambient>0.20 0.21 0.24 1</ambient><diffuse>0.33 0.34 0.38 1</diffuse><specular>0.2 0.2 0.2 1</specular></material>
+      </visual>
+    </link>
+    <!-- Pan stage: a yoke under and behind the camera (never in its view). -->
+    <link name="lamp_pan_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial><mass>0.05</mass><inertia><ixx>1e-5</ixx><ixy>0</ixy><ixz>0</ixz><iyy>1e-5</iyy><iyz>0</iyz><izz>1e-5</izz></inertia></inertial>
+      <visual name="yoke_visual">
+        <pose>-0.03 0 -0.075 0 0 0</pose>
+        <geometry><box><size>0.09 0.13 0.05</size></box></geometry>
+        <material><ambient>0.10 0.10 0.11 1</ambient><diffuse>0.16 0.16 0.18 1</diffuse><specular>0.3 0.3 0.3 1</specular></material>
+      </visual>
+    </link>
+    <!-- Tilt stage: the camera housing (behind the optical centre) + the camera. -->
+    <link name="lamp_tilt_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial><mass>0.05</mass><inertia><ixx>1e-5</ixx><ixy>0</ixy><ixz>0</ixz><iyy>1e-5</iyy><iyz>0</iyz><izz>1e-5</izz></inertia></inertial>
+      <visual name="housing_visual">
+        <pose>-0.07 0 0 0 0 0</pose>
+        <geometry><box><size>0.12 0.08 0.08</size></box></geometry>
+        <material><ambient>0.75 0.76 0.78 1</ambient><diffuse>0.88 0.89 0.90 1</diffuse><specular>0.4 0.4 0.4 1</specular></material>
+      </visual>
+      <sensor name="fpv_tracker_wide_cam" type="camera">
+        <pose>0 0 0 {{ "%.10g"|format(lamp_cam_roll_rad) }} 0 0</pose>
+        <camera>
+          <horizontal_fov>{{ "%.10g"|format(lamp_hfov_rad) }}</horizontal_fov>
+          <image><width>{{ lamp_img_width }}</width><height>{{ lamp_img_height }}</height></image>
+          <clip><near>0.05</near><far>15000</far></clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>{{ lamp_cam_fps }}</update_rate>
+        <visualize>0</visualize>
+      </sensor>
+    </link>
+    <joint name="lamp_pan_joint" type="revolute">
+      <parent>base_link</parent><child>lamp_pan_link</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-1e+16</lower><upper>1e+16</upper></limit></axis>
+    </joint>
+    <joint name="lamp_tilt_joint" type="revolute">
+      <parent>lamp_pan_link</parent><child>lamp_tilt_link</child>
+      <axis><xyz>0 1 0</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
+    </joint>
+
+    {%- if camera_shm_export | default(true) %}
+    <!-- In-process camera export to SHM (the segment is named after the model:
+         gz_cam_MODEL_fpv_tracker_wide_cam_raw); gz_image_bridge reads it. -->
+    <plugin filename="ShmCameraExportPlugin" name="gz::sim::systems::ShmCameraExportPlugin">
+      {#- The lamp lens (equidistant fisheye) is a WARP of the pinhole sensor
+          above; with the GPU warp on, the plugin does it (same spec string
+          as the bridge's warp-fisheye). #}
+      {%- for w in shm_warp | default([]) %}
+      <warp sensor="{{ w.sensor }}" out_w="{{ w.out_w }}" out_h="{{ w.out_h }}">{{ w.spec }}</warp>
+      {%- endfor %}
+    </plugin>
+    {%- endif %}
+    <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
+      <listen_port>{{ pose_port }}</listen_port>
+      <joint>lamp_pan_joint</joint>
+      <joint>lamp_tilt_joint</joint>
+    </plugin>
+  </model>
+</sdf>

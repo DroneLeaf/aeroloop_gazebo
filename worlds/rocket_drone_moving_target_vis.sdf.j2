@@ -223,6 +223,16 @@
       <pose>{{ "%.4f"|format(d.x) }} {{ "%.4f"|format(d.y) }} 0 0 0 {{ "%.6g"|format(d.yaw) }}</pose>
     </include>
     {%- endfor %}
+    {#- Lamps (drone_stack): fixed pan/tilt camera heads, one model copy each
+        (its own pose port 10000 + id). The model origin is the camera pivot;
+        its head process sends the pose + pan/tilt joints over UDP. #}
+    {%- for l in fleet_lamps | default([]) %}
+    <include>
+      <uri>{{ l.uri }}</uri>
+      <name>{{ l.name }}</name>
+      <pose>{{ "%.4f"|format(l.x) }} {{ "%.4f"|format(l.y) }} {{ "%.4f"|format(l.z) }} 0 0 {{ "%.6g"|format(l.yaw) }}</pose>
+    </include>
+    {%- endfor %}
     {%- else %}
     {%- set _ped_r = pedestal_radius | default(0.5) %}
     {%- set _ped_h = pedestal_height | default(0.30) %}
