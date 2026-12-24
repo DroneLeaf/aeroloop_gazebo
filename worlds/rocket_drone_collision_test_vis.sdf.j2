@@ -4,7 +4,8 @@
   Gazebo renders only — physics engine present for WorldPoseCmd + JointVelocityCmd.
   Drone pose is driven externally via ExternalPosePlugin (UDP 9010).
   Rotor spinning driven by RotorVisualPlugin (UDP 9012).
-  Target: static geranium at (20, 0, 20) — patchable via the start.py target-altitude / target-distance flags.
+  Target: selectable target held at a fixed position by its target unit
+  (drone_stack target-<id>, static generator) via ExternalPosePlugin (UDP 9016).
 -->
 <sdf version="1.9">
   <world name="collision_test">
@@ -188,11 +189,16 @@
     </include>
     {%- endif %}
 
-    <!-- Collision test target: selectable target drone, 90° CW from default heading -->
+    <!-- Collision test target: selectable target drone, held by its target unit
+         (static generator) via ExternalPosePlugin (UDP 9016); spawned at its
+         plan's pose (90 deg clockwise of east). -->
     <include>
       <uri>{{ target_model_uri }}</uri>
       <name>collision_test_target</name>
-      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 -1.5708</pose>
+      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.4g"|format(target_yaw) }}</pose>
+      <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
+        <listen_port>9016</listen_port>
+      </plugin>
     </include>
 
     <gui fullscreen="0">

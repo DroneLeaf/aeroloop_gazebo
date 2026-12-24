@@ -193,10 +193,14 @@
 
     <!-- Static target for the (shaking) drone to look at — a fixed balloon
          (selectable target, defaults to balloon) placed in front at the target
-         distance. No ExternalPosePlugin: it holds still. -->
+         distance, held by its target unit (static generator) via
+         ExternalPosePlugin (UDP 9016). -->
     <model name="shake_target">
-      <static>true</static>
-      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 0</pose>
+      <static>false</static>
+      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.4g"|format(target_yaw) }}</pose>
+      <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
+        <listen_port>9016</listen_port>
+      </plugin>
       <link name="body">
         <visual name="visual">
           {%- if target_primitive == 'sphere' %}

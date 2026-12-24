@@ -5,7 +5,8 @@
   Drone pose is driven externally via ExternalPosePlugin (UDP 9010).
   Rotor spinning driven by RotorVisualPlugin (UDP 9012).
   Target: selectable (balloon / prop_plane / stingjet) — its position is driven by
-  the wind (Lissajous drift or harmonic) thread via ExternalPosePlugin (UDP 9014).
+  its target unit (drone_stack target-<id>, wind drift or harmonic generator) via
+  ExternalPosePlugin (UDP 9016).
 -->
 <sdf version="1.9">
   <world name="windy_target">
@@ -190,12 +191,12 @@
     {%- endif %}
 
     <!-- Wind target: selectable (balloon sphere / prop_plane / stingjet mesh) — pose
-         driven by the wind drift/harmonic thread via ExternalPosePlugin UDP 9014 -->
+         driven by its target unit (wind generator) via ExternalPosePlugin UDP 9016 -->
     <model name="windy_target">
       <static>false</static>
-      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 0</pose>
+      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.4g"|format(target_yaw) }}</pose>
       <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
-        <listen_port>9014</listen_port>
+        <listen_port>9016</listen_port>
       </plugin>
       <link name="body">
         <visual name="visual">

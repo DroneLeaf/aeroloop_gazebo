@@ -3,9 +3,9 @@
   Visualization-only world for the unified moving_target scenario (collapses the
   former park_chase + patrol_park worlds). Gazebo renders only.
   Drone pose is driven externally via ExternalPosePlugin (UDP 9010).
-  Target ("moving_target") pose is driven by betaloop's parametric trajectory
-  thread via ExternalPosePlugin (UDP 9016): oval / circle / line, with rotation
-  from the east axis and an (E,N) offset from the player drone.
+  Target ("moving_target", and moving_target_<k> for targets 2..N) pose is driven
+  by its target unit (drone_stack target-<id>: the GPS mission in its own DB) via
+  ExternalPosePlugin (UDP 9016 / 9050+k).
 -->
 <sdf version="1.9">
   <world name="fpv_moving_target">
@@ -286,19 +286,19 @@
     </include>
     {%- endif %}
 
-    <!-- Moving target: pose driven by betaloop's parametric trajectory thread
-         via ExternalPosePlugin (UDP 9016). Spawned at s=0 of the trajectory. -->
+    <!-- Moving target: pose driven by its target unit via ExternalPosePlugin
+         (UDP 9016). Spawned at its plan's start pose. -->
     <model name="moving_target">
       <static>false</static>
-      <pose>{{ "%.4g"|format(target_spawn_x) }} {{ "%.4g"|format(target_spawn_y) }} {{ "%.4g"|format(target_altitude) }} 0 0 {{ "%.4g"|format(target_spawn_yaw) }}</pose>
+      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.4g"|format(target_yaw) }}</pose>
       <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
         <listen_port>9016</listen_port>
       </plugin>
 {{ target_link() }}    </model>
     {%- for t in extra_targets | default([]) %}
 
-    <!-- Target {{ loop.index + 1 }}: same airframe, its own trajectory, flown by
-         the same betaloop thread via ExternalPosePlugin (UDP {{ t.port }}). -->
+    <!-- Target {{ loop.index + 1 }}: same airframe, flown by its own target
+         unit via ExternalPosePlugin (UDP {{ t.port }}). -->
     <model name="{{ t.name }}">
       <static>false</static>
       <pose>{{ "%.4g"|format(t.x) }} {{ "%.4g"|format(t.y) }} {{ "%.4g"|format(t.z) }} 0 0 {{ "%.4g"|format(t.yaw) }}</pose>

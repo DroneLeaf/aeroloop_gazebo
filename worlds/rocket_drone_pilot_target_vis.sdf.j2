@@ -3,9 +3,9 @@
   Visualization-only world for the pilot_controlled_target scenario. Gazebo
   renders only. Drone pose is driven externally via ExternalPosePlugin
   (UDP 9010). The target ("pilot_target") has NO predetermined trajectory:
-  it is manually steered by the operator (WASD / USB joystick) via the
-  standalone pilot_target.py tool, which streams poses to ExternalPosePlugin
-  (UDP 9016) with speed trim, pitch and heading-rate control.
+  it is manually steered by the operator (WASD / USB joystick at the
+  pilot_target.py console) — its target unit (drone_stack target-<id>, pilot
+  generator) flies it and streams its pose to ExternalPosePlugin (UDP 9016).
 -->
 <sdf version="1.9">
   <world name="pilot_target">
@@ -248,12 +248,12 @@
     </include>
     {%- endif %}
 
-    <!-- Pilot-controlled target: pose driven by the standalone pilot_target.py
-         tool via ExternalPosePlugin (UDP 9016). Spawned at the initial E/N
-         offset + altitude, facing the initial heading (pilot_spawn_yaw). -->
+    <!-- Pilot-controlled target: pose driven by its target unit (pilot
+         generator) via ExternalPosePlugin (UDP 9016). Spawned at its plan's
+         start pose, facing the initial heading. -->
     <model name="pilot_target">
       <static>false</static>
-      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.6g"|format(pilot_spawn_yaw | default(0.0)) }}</pose>
+      <pose>{{ "%.4g"|format(target_x) }} {{ "%.4g"|format(target_y) }} {{ "%.4g"|format(target_z) }} 0 0 {{ "%.6g"|format(target_yaw) }}</pose>
       <plugin filename="ExternalPosePlugin" name="gz::sim::systems::ExternalPosePlugin">
         <listen_port>9016</listen_port>
       </plugin>
