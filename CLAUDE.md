@@ -1,5 +1,19 @@
 # CLAUDE.md — Agent Handover (`aeroloop_gazebo/`)
 
+## Session Addendum (2026-12-25) — ShmCameraExportPlugin: same-pass readback (supersedes the "NEXT pass" collection)
+
+- The 2-slot PBO ring + collect-the-PREVIOUS-frame scheme (2026-09-15) held every frame back one full
+  pass (11.1 ms at 90 Hz) for nothing — the download is done long before (`fence-wait 0.00`). Now:
+  `IssueReadback` (glGetTextureImage RGBA into ONE PBO per camera + fence + glFlush) right after each
+  camera's render/GPU warp; after `scn->PostRender()` the pass collects every pending camera
+  (`CollectReadback`: ClientWaitSync, map, WriteShm or CpuWarp fallback) — header `sim_time_ns` is the
+  render of the same pass. Stats: `readback` now includes the collection; fence-wait 0.2–0.6 ms is normal.
+- Do NOT collect each camera right after its own issue: that serialises GPU and CPU per camera
+  (~0.45 ms stall each, 2-camera pass 8.7 → 9.6 ms, frames dropped). Chaining (collect k after k+1's
+  issue) gains nothing either — k+1 has already rendered by then.
+- Measured, verification and calibration consequences: root CLAUDE.md 2026-12-25 (camera export).
+  Rebuilt (`--target ShmCameraExportPlugin`).
+
 ## Session Addendum (2026-11-04) — camera gimbal links + joints from the pose datagram
 
 - The 3 drone vis templates gained `gimbal_enabled` (betaloop compute_model_vars):

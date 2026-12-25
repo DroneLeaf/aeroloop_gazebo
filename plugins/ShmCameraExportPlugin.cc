@@ -14,10 +14,12 @@
  * HOW: a gz-sim MODEL System. On gz::sim::events::PostRender (render thread)
  * it renders each due camera itself (Camera::Update — gz-sensors will not,
  * nobody subscribes) and then, instead of Copy(), issues
- * glGetTextureImage(RenderTextureGLId(), GL_RGB) into a 2-deep PIXEL_PACK
- * buffer ring (non-blocking) and collects the PREVIOUS frame's download,
- * which finished during the intervening render — one frame of latency
- * (1/update_rate) for a readback that costs ~0.5 ms instead of ~8. Frames go
+ * glGetTextureImage(RenderTextureGLId(), GL_RGBA) into a PIXEL_PACK buffer
+ * (non-blocking, flushed at once) for every due camera, and at the END of the
+ * same pass waits for those downloads and writes them out. The frame leaves
+ * in the pass that rendered it (2026-12-25: collecting it one pass later, as
+ * before, held every frame back a full 1/update_rate — 11.1 ms at 90 Hz —
+ * although its download had long finished: fence-wait 0.00 ms). Frames go
  * straight into `/gz_cam_<model>_<sensor>_raw` using gz_image_bridge's exact
  * 64-byte ShmHeader (seqlock sequence + release fence); the bridge reads it
  * with `--shm-source`. GL entry points come from eglGetProcAddress (the ogre2
@@ -475,13 +477,15 @@ class ShmCameraExportPlugin
     // sync-fallback copy buffer (allocated by libgz-rendering core, stays loaded)
     rendering::Image image;
     bool imageInit{false};
-    // async readback ring
-    GLuint pbo[2]{0, 0};
-    GLsync fence[2]{nullptr, nullptr};
-    int64_t ringSimNs[2]{0, 0};
-    int ringIdx{0};
-    bool ringInit{false};
-    uint32_t ringW{0}, ringH{0};
+    // async readback: issued right after the render, collected at the end of
+    // the same pass (CollectReadback)
+    GLuint pbo{0};
+    GLsync fence{nullptr};
+    bool pboInit{false};
+    uint32_t pboW{0}, pboH{0};
+    bool pending{false};        // a download is in flight for this pass
+    bool pendingWarped{false};  // ...and it is already GPU-warped
+    int64_t pendingSimNs{0};
     // shm
     int fd{-1};
     uint8_t *ptr{nullptr};
@@ -504,7 +508,6 @@ class ShmCameraExportPlugin
     // an un-warped frame for a warp camera.
     std::vector<uint16_t> cpuLut;
     std::vector<uint8_t> cpuOut;
-    bool ringWarped[2]{false, false};   // async slot already GPU-warped?
     bool cpuWarpBad{false};             // source size != spec: frames dropped
   };
 
@@ -852,7 +855,7 @@ class ShmCameraExportPlugin
           c->warpUs += std::chrono::duration<double, std::micro>(
               std::chrono::steady_clock::now() - tw).count();
         }
-        inst->AsyncReadback(*c, tex, w, h, simNs, warped);
+        inst->IssueReadback(*c, tex, w, h, simNs, warped);
       }
       else
       {
@@ -888,6 +891,21 @@ class ShmCameraExportPlugin
     }
     if(placedTarget) {placedTarget->SetWorldPose(placedSaved);placedTarget->SetLocalScale(placedScale);}
     if (!due.empty() && !scn->LegacyAutoGpuFlush()) scn->PostRender();
+    // Same-pass collection: each download was issued and flushed right after
+    // its camera rendered, so the earlier ones are done by now and only the
+    // last waits for the GPU (measured 0.2-0.5 ms). Collecting each camera
+    // immediately instead gets the first camera of a multi-camera pass out
+    // ~one camera's render sooner but stalls the render thread ~0.45 ms per
+    // camera (2 cams: pass 8.7 -> 9.6 ms, frames dropped) — the fleet's
+    // 90 fps budget cannot afford that.
+    for (auto &[inst, cptr, cam, simNs] : due)
+    {
+      if (!cptr->pending) continue;
+      const auto tc = std::chrono::steady_clock::now();
+      inst->CollectReadback(*cptr);
+      cptr->copyUs += std::chrono::duration<double, std::micro>(
+          std::chrono::steady_clock::now() - tc).count();
+    }
     const auto now = std::chrono::steady_clock::now();
     this->inPluginUs += std::chrono::duration<double, std::micro>(now - cycleStart).count();
     this->nCycles++;
@@ -1146,78 +1164,87 @@ class ShmCameraExportPlugin
     return true;
   }
 
-  // Issue this frame's download into the ring, collect the previous one.
-  private: void AsyncReadback(Cam &_c, GLuint tex, uint32_t w, uint32_t h, int64_t _simNs,
+  // Issue this frame's download into the camera's PBO (returns at once);
+  // CollectReadback picks it up at the end of the same pass.
+  private: void IssueReadback(Cam &_c, GLuint tex, uint32_t w, uint32_t h, int64_t _simNs,
                               bool _warped)
   {
     // Download NATIVE RGBA: asking the driver for GL_RGB from an RGBA texture
     // silently turns the transfer into a synchronous CPU repack (measured:
-    // no gain over Camera::Copy). RGBA DMA's asynchronously; we drop the
-    // alpha ourselves while copying into the segment.
+    // no gain over Camera::Copy). RGBA DMA's asynchronously; the bridge drops
+    // the alpha in its own process.
     const GLsizeiptr bytes = static_cast<GLsizeiptr>(w) * h * 4;
     GLint prevPbo = 0, prevAlign = 4;
     g_gl.GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prevPbo);
     g_gl.GetIntegerv(GL_PACK_ALIGNMENT, &prevAlign);
-    if (!_c.ringInit || _c.ringW != w || _c.ringH != h)
+    if (!_c.pboInit || _c.pboW != w || _c.pboH != h)
     {
-      if (!_c.ringInit) g_gl.GenBuffers(2, _c.pbo);
-      for (int i = 0; i < 2; ++i)
-      {
-        g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo[i]);
-        g_gl.BufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
-        if (_c.fence[i]) { g_gl.DeleteSync(_c.fence[i]); _c.fence[i] = nullptr; }
-      }
-      _c.ringInit = true; _c.ringW = w; _c.ringH = h; _c.ringIdx = 0;
+      if (!_c.pboInit) g_gl.GenBuffers(1, &_c.pbo);
+      g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo);
+      g_gl.BufferData(GL_PIXEL_PACK_BUFFER, bytes, nullptr, GL_STREAM_READ);
+      if (_c.fence) { g_gl.DeleteSync(_c.fence); _c.fence = nullptr; }
+      _c.pboInit = true; _c.pboW = w; _c.pboH = h;
       while (g_gl.GetError() != GL_NO_ERROR) {}
     }
-    g_gl.PixelStorei(GL_PACK_ALIGNMENT, 1);            // rows of w*3 bytes, unpadded
-    // 1. issue: this frame → pbo[cur] (returns immediately)
-    const int cur = _c.ringIdx, prev = cur ^ 1;
+    g_gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
     const auto ta = std::chrono::steady_clock::now();
-    g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo[cur]);
+    g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo);
     g_gl.GetTextureImage(tex, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(bytes), nullptr);
-    if (_c.fence[cur]) g_gl.DeleteSync(_c.fence[cur]);
-    _c.fence[cur] = g_gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (_c.fence) g_gl.DeleteSync(_c.fence);
+    _c.fence = g_gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     // Kick the GPU NOW. Without this the driver keeps the render + download
-    // queued until the next flush, and the "async" fence wait on the next
-    // pass ends up executing them synchronously (measured 2.6-3.1 ms even
-    // on a trivial scene). With it, the work overlaps the next camera's CPU
-    // submission and the next sim step.
+    // queued until the next flush, and the fence wait ends up executing them
+    // synchronously (measured 2.6-3.1 ms even on a trivial scene). With it,
+    // the download overlaps the next camera's CPU submission.
     g_gl.Flush();
-    _c.ringSimNs[cur] = _simNs;
-    _c.ringWarped[cur] = _warped;
-    const auto tb = std::chrono::steady_clock::now();
-    // 2. collect: previous frame's download finished during this render
-    if (_c.fence[prev])
-    {
-      g_gl.ClientWaitSync(_c.fence[prev], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
-      g_gl.DeleteSync(_c.fence[prev]); _c.fence[prev] = nullptr;
-      const auto tc = std::chrono::steady_clock::now();
-      g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo[prev]);
-      const void *p = g_gl.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, bytes, GL_MAP_READ_BIT);
-      if (p)
-      {
-        // Native RGBA straight into the segment (one memcpy); the bridge's
-        // --shm-source reader strips alpha in ITS process, off the render thread.
-        if (_c.hasWarp && !_c.ringWarped[prev])
-        {
-          if (this->CpuWarp(_c, static_cast<const uint8_t *>(p), w, h, 4))
-            this->WriteShm(_c, _c.cpuOut.data(), _c.cpuOut.size(), _c.warp.outW,
-                           _c.warp.outH, rendering::PF_R8G8B8A8, _c.ringSimNs[prev]);
-        }
-        else
-          this->WriteShm(_c, static_cast<const uint8_t *>(p), static_cast<size_t>(bytes),
-                         w, h, rendering::PF_R8G8B8A8, _c.ringSimNs[prev]);
-        g_gl.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
-      }
-      const auto td = std::chrono::steady_clock::now();
-      _c.waitUs += std::chrono::duration<double, std::micro>(tc - tb).count();
-      _c.mapUs  += std::chrono::duration<double, std::micro>(td - tc).count();
-    }
-    _c.issueUs += std::chrono::duration<double, std::micro>(tb - ta).count();
-    _c.ringIdx = prev;
+    _c.pending = true;
+    _c.pendingSimNs = _simNs;
+    _c.pendingWarped = _warped;
+    _c.issueUs += std::chrono::duration<double, std::micro>(
+        std::chrono::steady_clock::now() - ta).count();
     g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(prevPbo));
     g_gl.PixelStorei(GL_PACK_ALIGNMENT, prevAlign);
+    this->CheckGlError(_c);
+  }
+
+  // Wait for this pass's download and write it into the segment.
+  private: void CollectReadback(Cam &_c)
+  {
+    _c.pending = false;
+    if (!_c.fence) return;
+    const GLsizeiptr bytes = static_cast<GLsizeiptr>(_c.pboW) * _c.pboH * 4;
+    GLint prevPbo = 0;
+    g_gl.GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prevPbo);
+    const auto tb = std::chrono::steady_clock::now();
+    g_gl.ClientWaitSync(_c.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
+    g_gl.DeleteSync(_c.fence); _c.fence = nullptr;
+    const auto tc = std::chrono::steady_clock::now();
+    g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, _c.pbo);
+    const void *p = g_gl.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, bytes, GL_MAP_READ_BIT);
+    if (p)
+    {
+      // Native RGBA straight into the segment (one memcpy); the bridge's
+      // --shm-source reader strips alpha in ITS process, off the render thread.
+      if (_c.hasWarp && !_c.pendingWarped)
+      {
+        if (this->CpuWarp(_c, static_cast<const uint8_t *>(p), _c.pboW, _c.pboH, 4))
+          this->WriteShm(_c, _c.cpuOut.data(), _c.cpuOut.size(), _c.warp.outW,
+                         _c.warp.outH, rendering::PF_R8G8B8A8, _c.pendingSimNs);
+      }
+      else
+        this->WriteShm(_c, static_cast<const uint8_t *>(p), static_cast<size_t>(bytes),
+                       _c.pboW, _c.pboH, rendering::PF_R8G8B8A8, _c.pendingSimNs);
+      g_gl.UnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    const auto td = std::chrono::steady_clock::now();
+    _c.waitUs += std::chrono::duration<double, std::micro>(tc - tb).count();
+    _c.mapUs  += std::chrono::duration<double, std::micro>(td - tc).count();
+    g_gl.BindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(prevPbo));
+    this->CheckGlError(_c);
+  }
+
+  private: void CheckGlError(Cam &_c)
+  {
     const GLenum err = g_gl.GetError();
     if (err != GL_NO_ERROR && !_c.warnedNoCam)
     {
